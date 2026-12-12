@@ -147,6 +147,36 @@ try {
     await chrome.screenshot(product.options.session, output + '/' + kind + '-settings.png');
     await other.eval('chrome.storage.sync.set({enabled:true})');
   }
+  const [art, wiki] = products;
+  for (const product of products) {
+    await product.eval('chrome.storage.sync.set({enabled:true,collection:"local",autoHideEnabled:true,autoHideDelay:10})');
+    await until(() => product.eval(product.app + '.settings.collection==="local"'), 'offline setting sync');
+    await product.eval(product.app + '.session.close(false);' + product.app + '.session.lastStart=-Infinity;delete ' + product.app + '.ui.container.dataset.lastShow');
+  }
+  check(await art.eval('Math.abs(document.querySelector("#artbreeze-circular-icon").getBoundingClientRect().left-document.querySelector("#waitwiki-circular-icon").getBoundingClientRect().left)>42'), 'pair: separate entry positions');
+  const submit = () => art.eval('document.querySelector("#prompt-textarea").focus();document.querySelector("button[data-testid=send-button]").click()');
+  await submit();
+  await until(() => art.eval('artBreeze.session.visible && !artBreeze.ui.read.hidden && artBreeze.ui.frame.style.visibility!=="hidden"'), 'joint first art');
+  check(await wiki.eval('!waitWiki.session.visible'), 'pair: one visible panel on first send');
+  await art.eval('artBreeze.ui.read.click()');
+  check(await art.eval('!artBreeze.ui.note.hidden && !!artBreeze.ui.note.textContent'), 'art: companion reading from local index');
+  await art.eval('artBreeze.session.close(false)');
+  await delay(910); await submit();
+  await until(() => wiki.eval('waitWiki.ui.container.dataset.brief==="true" && waitWiki.session.visible'), 'joint reading brief');
+  check(await art.eval('!artBreeze.session.visible'), 'pair: second send alternates');
+  check(await wiki.eval('waitWiki.ui.content.textContent===waitWiki.current.summary && waitWiki.current.type==="curated"'), 'reading: brief has the sourced local answer');
+  await chrome.screenshot(host.session, output + '/reading-brief.png');
+  await wiki.eval('waitWiki.ui.frame.focus()');
+  check(await wiki.eval('waitWiki.ui.content.textContent===waitWiki.current.content && waitWiki.ui.container.dataset.brief==="false"'), 'reading: focus expands in place');
+  await wiki.eval('waitWiki.ui.lock.click()');
+  const held = await wiki.eval('waitWiki.current.id');
+  await wiki.eval('waitWiki.next()');
+  check(await wiki.eval('waitWiki.current.id===' + JSON.stringify(held)), 'reading: lock blocks replacement');
+  await art.eval('artBreeze.open()');
+  check(await wiki.eval('!waitWiki.session.visible'), 'pair: manually switching keeps only chosen panel');
+  for (const product of products) await product.eval('chrome.storage.sync.set({collection:"daily"})');
+  const daily = await Promise.all(products.map(product => product.eval('chrome.runtime.sendMessage({action:"content", operation:"draw"})')));
+  check(daily[0].value?.summary && daily[0].value.summary === daily[1].value?.title, 'pair: today’s artwork matches the reading');
   check(errors.length === 0, 'no uncaught errors', errors);
   await fs.writeFile(output + '/chrome-checks.json', JSON.stringify({ browser: await chrome.call('Browser.getVersion'), mode: 'Native MV3 extensions on a controlled HTTPS-origin host; no AI message was sent.', products: products.map(p => ({ kind: p.kind, id: p.id })), checks, errors }, null, 2));
 } catch (error) {
